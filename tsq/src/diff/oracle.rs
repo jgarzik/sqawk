@@ -6,7 +6,7 @@
 //! formatting prints back, so not `007`, `-0`, `+3`) is INTEGER; text equal
 //! to SQLite's `CAST(x AS TEXT)` of its double (`1.5`, `2.0`, `1.0e+20`, not
 //! `1.50`, `1e3`, `.5`) is REAL; anything else is TEXT, verbatim. `infer`
-//! mirrors that rule from its documentation (doc/sql_reference.md, "Data
+//! mirrors that rule from its documentation (doc/sql-reference.md, "Data
 //! Types"), independently of sqawk's code.
 //!
 //! Columns are declared with no type, so they have no affinity and SQLite
