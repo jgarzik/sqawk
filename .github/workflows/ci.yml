@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+  workflow_call:
   workflow_dispatch:
   # Weekly, so breakage from a new stable toolchain shows up on main rather
   # than on whatever PR comes next. GitHub Actions cron is UTC.
@@ -43,7 +45,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
       # Without dev-dependencies, which cargo test and clippy --all-targets
       # merge in: this is the feature set users actually build. --workspace
@@ -55,25 +57,107 @@ jobs:
       # Linux, so it adds nothing.
       - name: Clippy
         if: runner.os != 'macOS'
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       # Run even when Clippy failed, so a lint (often a new one from a stable
       # toolchain release) does not hide the test results on every OS.
       - name: Test
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
         run: cargo test --locked --workspace
+      - uses: taiki-e/install-action@v2
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        with:
+          tool: cargo-llvm-cov
+      - name: Test with coverage
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: >-
+          cargo llvm-cov --locked --workspace --summary-only
+          --fail-under-lines 92
 
-  test-release:
-    name: Test (release)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  packages:
+    name: Package (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Match the glibc floor in nfpm.yaml and the runtime image.
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+          - os: macos-latest
+            platform: macos-arm64
+          - os: windows-latest
+            platform: windows-x86_64
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Test
+      - name: Build CLI
+        run: cargo build --locked --release
+      - name: Test release profile
+        if: runner.os == 'Linux'
         run: cargo test --locked --workspace --release
+      - name: Check binary and version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          test "$(target/release/sqawk --version)" = "sqawk $version"
+          test "$(target/release/sqawk --no-output-header -s 'SELECT 42')" = 42
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir dist
+      - name: Archive Unix binary
+        if: runner.os != 'Windows'
+        run: |
+          cp target/release/sqawk .
+          tar czf "dist/sqawk-$VERSION-${{ matrix.platform }}.tar.gz" \
+            sqawk LICENSE README.md doc
+      - name: Archive Windows binary
+        shell: pwsh
+        if: runner.os == 'Windows'
+        run: |
+          Compress-Archive -Path target/release/sqawk.exe,LICENSE,README.md,doc `
+            -DestinationPath "dist/sqawk-$env:VERSION-windows-x86_64.zip"
+      - name: Build and install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          cp .github/packaging/nfpm.yaml .
+          for format in deb rpm; do
+            docker run --rm -v "$PWD:/work" -w /work -e VERSION \
+              --user "$(id -u):$(id -g)" ghcr.io/goreleaser/nfpm:latest \
+              package -p "$format" -t dist/
+          done
+          docker run --rm -v "$PWD/dist:/dist:ro" ubuntu:24.04 \
+            sh -ec 'dpkg -i /dist/*.deb && sqawk --version'
+          docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest \
+            sh -ec 'rpm -i --nosignature /dist/*.rpm && sqawk --version'
+      - name: Build and smoke test image
+        if: runner.os == 'Linux'
+        run: |
+          mkdir image
+          cp .github/packaging/Dockerfile sqawk image/
+          docker build -t sqawk:test image
+          result=$(printf 'n\n3\n4\n' | docker run --rm -i sqawk:test \
+            --no-output-header -s 'SELECT sum(n) FROM stdin' -)
+          test "$result" = 7
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            docker save sqawk:test | gzip > image.tar.gz
+          fi
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux' && github.ref_type == 'tag'
+        with:
+          name: image
+          path: image.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
 
   fmt:
     name: Format
@@ -97,10 +181,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # Read from the rust-version declared in Cargo.toml. That field claimed
-      # 1.70 for a long time while the dependency tree had moved well past it,
-      # because nothing ever checked. Not pinned as @1.95: Dependabot would
-      # propose bumping that ref to toolchains that do not exist yet.
       - name: Read rust-version
         id: msrv
         run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
