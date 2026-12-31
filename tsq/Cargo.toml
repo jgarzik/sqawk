@@ -1,6 +1,6 @@
 [package]
 name = "tsq"
-version = "0.2.0"
+version.workspace = true
 description = "Test data generator, differential tester and fuzzer for sqawk"
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "sqawk"
-version = "0.10.0"
+version.workspace = true
 description = "An SQL-based command-line tool for processing delimiter-separated files (CSV, TSV, etc.), inspired by awk"
 readme = "README.md"
 keywords = ["csv", "tsv", "sql", "delimited", "awk"]
@@ -62,6 +62,7 @@ members = ["tsq"]
 default-members = ["."]
 
 [workspace.package]
+version = "0.10.1"
 edition = "2024"
 # Minimum supported Rust version.
 #
