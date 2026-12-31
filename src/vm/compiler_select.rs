@@ -685,11 +685,24 @@ impl<'a> SqlCompiler<'a> {
 
         let sorter = (nk > 0).then(|| {
             let id = self.alloc_sorter();
+            // DISTINCT and OFFSET discard rows after sorting. A prefix
+            // alone may not contain enough rows in either case.
+            let bound = match dest {
+                Dest::Output {
+                    limits:
+                        Limits {
+                            lim: Some(reg),
+                            off: None,
+                        },
+                    ..
+                } if !distinct => reg + 1,
+                _ => 0,
+            };
             self.emit(
                 OpCode::SorterOpen,
                 id,
                 (nk + n) as i64,
-                0,
+                bound,
                 Some(spec.join(",")),
                 "ORDER BY",
             );

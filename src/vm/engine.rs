@@ -569,26 +569,45 @@ struct Sorter {
     sort_keys: Vec<KeyOrder>,
     position: usize,
     sorted: bool,
+    limit: Option<usize>,
 }
 
 impl Sorter {
-    fn new(_col_count: usize, sort_keys: Vec<KeyOrder>) -> Self {
+    fn new(sort_keys: Vec<KeyOrder>, limit: Option<usize>) -> Self {
         Self {
             rows: Vec::with_capacity(DEFAULT_SORTER_ROWS_CAPACITY),
             sort_keys,
             position: 0,
             sorted: false,
+            limit,
         }
     }
 
     fn insert(&mut self, row: Vec<Value>) {
-        self.rows.push(row);
+        if let Some(limit) = self.limit {
+            // Keep equal keys in arrival order, including at the cutoff.
+            let keys = &self.sort_keys;
+            if self.rows.len() == limit {
+                if !compare_rows(keys, &row, &self.rows[limit - 1]).is_lt() {
+                    return;
+                }
+                self.rows.pop();
+            }
+            let pos = self
+                .rows
+                .partition_point(|other| !compare_rows(keys, other, &row).is_gt());
+            self.rows.insert(pos, row);
+        } else {
+            self.rows.push(row);
+        }
         self.sorted = false;
     }
 
     fn sort(&mut self) {
-        let keys = self.sort_keys.clone();
-        self.rows.sort_by(|a, b| compare_rows(&keys, a, b));
+        if self.limit.is_none() {
+            let keys = &self.sort_keys;
+            self.rows.sort_by(|a, b| compare_rows(keys, a, b));
+        }
         self.sorted = true;
         self.position = 0;
     }
@@ -1918,7 +1937,16 @@ impl<'a> VmEngine<'a> {
 
                 let sort_keys = KeyOrder::parse_spec(&sort_spec);
 
-                let sorter = Sorter::new(col_count, sort_keys);
+                // Cap insertion costs for reverse-ordered inputs.
+                let limit = if inst.p3 > 0 {
+                    match self.reg_ref((inst.p3 - 1) as usize)? {
+                        Register::Integer(n @ 1..=64) => Some(*n as usize),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let sorter = Sorter::new(sort_keys, limit);
                 self.sorters.insert(sorter_id, sorter);
 
                 if self.verbose {

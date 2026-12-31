@@ -198,6 +198,9 @@ Every SELECT core runs one pipeline (`src/vm/compiler_select.rs`):
   collation), DISTINCT, and LIMIT/OFFSET. HAVING and
   sort-key expressions may name SELECT aliases. LIMIT and OFFSET accept any
   expression yielding an integer; a negative LIMIT means no limit.
+  For a simple ordered SELECT with a limit from 1 to 64 and no DISTINCT
+  or OFFSET, the output sorter retains only the first N rows in stable
+  sort order. It still evaluates every input row.
 - Compound SELECTs (UNION [ALL], INTERSECT, EXCEPT, in any chain) take their
   header from the leftmost SELECT; ORDER BY (ordinals or leftmost column
   names) and LIMIT/OFFSET apply to the whole compound, and a DISTINCT on one
