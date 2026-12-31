@@ -143,7 +143,7 @@ queries on every OS.
   `--workloads a,b` / `--list`.
 
 `cargo test --workspace` runs small budgets of `diff`, `corpus`, `wb` and
-`cli`; `stress` is run by hand.
+`cli`, plus a small `stress` run.
 
 ## Documentation
 

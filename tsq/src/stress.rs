@@ -452,6 +452,9 @@ pub fn run(seed: u64, sqawk: &Path, opts: &StressOptions, verbose: bool) -> Resu
                     None => bail!("unknown workload {name:?} (see tsq stress --list)"),
                 }
             }
+            if v.is_empty() {
+                bail!("--workloads requires at least one workload");
+            }
             v
         }
     };

@@ -5,7 +5,7 @@
 //! useful: `gen` is deterministic (every output file), its foreign keys
 //! hold, and sqawk reads every layout it writes; `diff`, `corpus`, `wb` and
 //! `cli` run clean against the current sqawk (small budgets, so `cargo test
-//! --workspace` stays fast; `stress` is not run here).
+//! --workspace` stays fast; `stress` uses small inputs).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -301,4 +301,87 @@ fn corpus_counts_match_the_python_harness() {
          sqawk_extensions: 1, sum_avg_text: 2, unsupported_syntax: 1, update_snapshot: 1, upper_lower: 1} \
          oracle_timeouts 0 findings 0"
     );
+}
+
+#[test]
+fn stress_records_and_reuses_baseline() {
+    let dir = tempfile::tempdir().unwrap();
+    let baseline = dir.path().join("baseline.json");
+    let run = |mode: &str| {
+        let output = tsq()
+            .args(["stress", "--seed", "7", "--rows", "1000"])
+            .args(["--workloads", "sort_limit,update_write,wide_select"])
+            .arg("--data-dir")
+            .arg(dir.path())
+            .arg(mode)
+            .arg(&baseline)
+            .args(["--tolerance", "100000"])
+            .output()
+            .unwrap();
+        ok(output, mode)
+    };
+    assert!(run("--json").contains("workloads 3 failed 0"));
+    let json = fs::read_to_string(&baseline).unwrap();
+    for name in ["sort_limit", "update_write", "wide_select"] {
+        assert!(json.contains(name), "{json}");
+    }
+    let replay = run("--baseline");
+    assert!(replay.contains("regressions 0"), "{replay}");
+    assert!(!replay.contains("generated"), "{replay}");
+}
+
+#[test]
+fn shrink_replays_a_failing_command() {
+    // Use a real executable that consistently rejects sqawk's -s flag.
+    let dir = tempfile::tempdir().unwrap();
+    let mut cmd = assert_cmd::cargo::cargo_bin_cmd!("tsq");
+    cmd.arg("--sqawk")
+        .arg(env!("CARGO_BIN_EXE_tsq"))
+        .args(["diff", "--seed", "1", "--queries", "1", "--shrink", "--out"])
+        .arg(dir.path())
+        .assert()
+        .code(1);
+    let repro = dir.path().join("seed1-0");
+    let sql = fs::read_to_string(repro.join("query.sql")).unwrap();
+    let replay = fs::read_to_string(repro.join("command.txt")).unwrap();
+    let files = replay
+        .lines()
+        .next()
+        .unwrap()
+        .split_once(" -f query.sql ")
+        .map(|(_, tail)| tail)
+        .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_tsq"))
+        .current_dir(&repro)
+        .args(["-f", "query.sql"])
+        .args(files.split_whitespace())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(replay.contains("sqawk_err"), "{replay}");
+    assert!(!sql.is_empty());
+    for file in files.split_whitespace() {
+        let data = fs::read_to_string(repro.join(file)).unwrap();
+        assert_eq!(data.lines().count(), 1, "{data}");
+    }
+}
+
+#[test]
+fn stress_rejects_empty_workloads() {
+    tsq()
+        .args(["stress", "--rows", "1000", "--workloads", " , "])
+        .assert()
+        .code(2);
+}
+
+#[test]
+fn list_handles_a_closed_pipe() {
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = Command::new(env!("CARGO_BIN_EXE_tsq"))
+        .args(["stress", "--list"])
+        .stdout(writer)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
 }

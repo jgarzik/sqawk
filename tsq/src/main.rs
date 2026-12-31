@@ -185,7 +185,7 @@ enum Command {
     },
     /// Performance workloads on generated data: wall time and peak RSS
     Stress {
-        /// Rows of the largest table (order_items), 1000000 to 10000000
+        /// Rows of the largest table (order_items), 1000 to 10000000
         #[arg(long, short = 'r', default_value_t = 1_000_000)]
         rows: usize,
         /// Comma-separated workload names (default: all; see --list)
@@ -367,8 +367,16 @@ fn real_main() -> Result<i32> {
             data_dir,
         } => {
             if list {
+                use std::io::{self, Write};
+
+                let mut out = io::stdout().lock();
                 for w in stress::WORKLOADS {
-                    println!("{:<16} {}", w.name, w.about);
+                    if let Err(err) = writeln!(out, "{:<16} {}", w.name, w.about) {
+                        if err.kind() == io::ErrorKind::BrokenPipe {
+                            break;
+                        }
+                        return Err(err.into());
+                    }
                 }
                 return Ok(0);
             }
