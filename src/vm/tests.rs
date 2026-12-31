@@ -46,6 +46,45 @@ mod bytecode_tests {
         Instruction::new(opcode, p1, p2, p3, p4, 0, comment)
     }
 
+    #[test]
+    fn sorter_read_requires_an_open_positioned_sorter() {
+        let db = Database::new();
+        let read = create_instruction(OpCode::SorterData, 7, 1, 1, None, None);
+        let open = create_instruction(OpCode::SorterOpen, 7, 1, 0, None, None);
+        for (code, message) in [
+            (vec![read.clone()], "Sorter 7 not found"),
+            (vec![open, read], "No current row in sorter 7"),
+        ] {
+            let err = execute_bytecode_program(code, &db).unwrap_err();
+            assert!(err.to_string().contains(message), "{err}");
+        }
+    }
+
+    #[test]
+    fn sorter_data_grows_registers_for_the_entire_row() {
+        // Hand-assembled programs can omit the register count. The
+        // destination range extends beyond the largest single operand.
+        let mut code = Vec::new();
+        for i in 0..8 {
+            code.push(create_instruction(OpCode::Integer, i, i, 0, None, None));
+        }
+        for (op, p1, p2, p3) in [
+            (OpCode::SorterOpen, 1, 8, 0),
+            (OpCode::SorterInsert, 1, 0, 8),
+            (OpCode::SorterSort, 1, 0, 0),
+            (OpCode::SorterData, 1, 8, 8),
+            (OpCode::ResultRow, 8, 8, 0),
+            (OpCode::Halt, 0, 0, 0),
+        ] {
+            code.push(create_instruction(op, p1, p2, p3, None, None));
+        }
+        let table = execute_bytecode_program(code, &Database::new())
+            .unwrap()
+            .unwrap();
+        let expected: Vec<_> = (0..8).map(Value::Integer).collect();
+        assert_eq!(table.rows()[0], expected);
+    }
+
     /// Test Init, Integer, ResultRow, and Halt opcodes
     #[test]
     fn test_basic_flow_opcodes() {

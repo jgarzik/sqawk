@@ -379,9 +379,21 @@ fn list_handles_a_closed_pipe() {
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
     let output = Command::new(env!("CARGO_BIN_EXE_tsq"))
-        .args(["stress", "--list"])
+        .args(["stress", "--seed", "1", "--list"])
         .stdout(writer)
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn list_reports_output_errors_other_than_a_closed_pipe() {
+    let output = Command::new(env!("CARGO_BIN_EXE_tsq"))
+        .args(["stress", "--seed", "1", "--list"])
+        .stdout(fs::File::options().write(true).open("/dev/full").unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(!output.stderr.is_empty());
 }
