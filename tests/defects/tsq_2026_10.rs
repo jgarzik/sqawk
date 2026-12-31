@@ -4,7 +4,7 @@
 //!
 //! Every test encodes **correct** behaviour: the answer SQLite 3.45 gives
 //! (python3 `sqlite3` 3.45.1 and rusqlite's bundled 3.45.0 agree on each),
-//! which is the behaviour sqawk documents (doc/sql_reference.md: "Semantics
+//! which is the behaviour sqawk documents (doc/sql-reference.md: "Semantics
 //! follow SQLite 3.45"; none of these is a listed difference), or for a
 //! fuzzer finding the documented command-line behaviour. Each is
 //! `#[ignore]`d until fixed; remove the attribute with the fix. Run with:

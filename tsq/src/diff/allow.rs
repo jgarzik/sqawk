@@ -2,7 +2,7 @@
 //!
 //! A non-passing result that a rule covers is counted as documented rather
 //! than reported as a finding. Every rule cites the row or section of
-//! doc/sql_reference.md it implements; a rule may only be added together
+//! doc/sql-reference.md it implements; a rule may only be added together
 //! with the documentation of the difference. The random generator avoids
 //! these cases by construction (sqlgen.rs), so for it a documented result
 //! is rare; the hand corpora exercise them on purpose.
@@ -39,7 +39,7 @@ pub struct Ctx<'a> {
 
 pub struct Rule {
     pub name: &'static str,
-    /// Where doc/sql_reference.md documents it.
+    /// Where doc/sql-reference.md documents it.
     pub doc: &'static str,
     matches: fn(&Ctx) -> bool,
 }

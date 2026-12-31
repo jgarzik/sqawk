@@ -569,26 +569,60 @@ struct Sorter {
     sort_keys: Vec<KeyOrder>,
     position: usize,
     sorted: bool,
+    limit: Option<usize>,
 }
 
 impl Sorter {
-    fn new(_col_count: usize, sort_keys: Vec<KeyOrder>) -> Self {
+    fn new(sort_keys: Vec<KeyOrder>, limit: Option<usize>) -> Self {
         Self {
             rows: Vec::with_capacity(DEFAULT_SORTER_ROWS_CAPACITY),
             sort_keys,
             position: 0,
             sorted: false,
+            limit,
         }
     }
 
     fn insert(&mut self, row: Vec<Value>) {
-        self.rows.push(row);
+        if let Some(limit) = self.limit {
+            // Keep equal keys in arrival order, including at the cutoff.
+            let keys = &self.sort_keys;
+            if self.rows.len() == limit {
+                if !compare_rows(keys, &row, &self.rows[limit - 1]).is_lt() {
+                    return;
+                }
+                self.rows.pop();
+            }
+            let pos = self
+                .rows
+                .partition_point(|other| !compare_rows(keys, other, &row).is_gt());
+            self.rows.insert(pos, row);
+        } else {
+            self.rows.push(row);
+        }
         self.sorted = false;
     }
 
     fn sort(&mut self) {
-        let keys = self.sort_keys.clone();
-        self.rows.sort_by(|a, b| compare_rows(&keys, a, b));
+        if self.limit.is_none() {
+            let keys = &self.sort_keys;
+            // Avoid chasing row pointers for every comparison on a
+            // single integer key. Cached sorting preserves tie order.
+            if let [key] = keys.as_slice()
+                && self
+                    .rows
+                    .iter()
+                    .all(|row| matches!(row.get(key.col), Some(Value::Integer(_))))
+            {
+                self.rows.sort_by_cached_key(|row| match row[key.col] {
+                    Value::Integer(n) if key.asc => n,
+                    Value::Integer(n) => !n,
+                    _ => unreachable!("verified integer keys"),
+                });
+            } else {
+                self.rows.sort_by(|a, b| compare_rows(keys, a, b));
+            }
+        }
         self.sorted = true;
         self.position = 0;
     }
@@ -1918,7 +1952,16 @@ impl<'a> VmEngine<'a> {
 
                 let sort_keys = KeyOrder::parse_spec(&sort_spec);
 
-                let sorter = Sorter::new(col_count, sort_keys);
+                // Cap insertion costs for reverse-ordered inputs.
+                let limit = if inst.p3 > 0 {
+                    match self.reg_ref((inst.p3 - 1) as usize)? {
+                        Register::Integer(n @ 1..=64) => Some(*n as usize),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let sorter = Sorter::new(sort_keys, limit);
                 self.sorters.insert(sorter_id, sorter);
 
                 if self.verbose {
@@ -1996,25 +2039,20 @@ impl<'a> VmEngine<'a> {
                 let start_reg = inst.p2 as usize;
                 let col_count = inst.p3 as usize;
 
-                // Each value the program reads is cloned once, straight
-                // into its register form.
-                let (values, position) = {
-                    let sorter = self.sorters.get(&sorter_id).ok_or_else(|| {
-                        SqawkError::VmError(format!("Sorter {} not found", sorter_id))
-                    })?;
-                    let row = sorter.current_row().ok_or_else(|| {
-                        SqawkError::VmError(format!("No current row in sorter {}", sorter_id))
-                    })?;
-                    let values: Vec<Register> = row
-                        .iter()
-                        .take(col_count)
-                        .map(|v| Register::from(v.clone()))
-                        .collect();
-                    (values, sorter.position)
-                };
-
-                for (i, value) in values.into_iter().enumerate() {
-                    self.set_register(start_reg + i, value)?;
+                let sorter = self
+                    .sorters
+                    .get(&sorter_id)
+                    .ok_or_else(|| SqawkError::VmError(format!("Sorter {sorter_id} not found")))?;
+                let row = sorter.current_row().ok_or_else(|| {
+                    SqawkError::VmError(format!("No current row in sorter {sorter_id}"))
+                })?;
+                let position = sorter.position;
+                let end = start_reg + col_count.min(row.len());
+                if self.registers.len() < end {
+                    self.registers.resize(end, Register::Null);
+                }
+                for (dest, value) in self.registers[start_reg..end].iter_mut().zip(row) {
+                    *dest = Register::from(value.clone());
                 }
 
                 if self.verbose {

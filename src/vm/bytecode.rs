@@ -227,7 +227,9 @@ pub enum OpCode {
     MustBeInt, // Make r[P1] an integer (integral REAL or integer text converts); else error. P4 = clause name.
 
     // Sorter operations (ORDER BY)
-    SorterOpen, // Open a sorter. P1 = sorter ID, P2 = number of columns, P4 = sort key spec
+    /// P1 = sorter ID, P2 = column count, P4 = sort key spec.
+    /// P3 is the LIMIT register plus one, or zero for a full sort.
+    SorterOpen,
     SorterInsert, // Insert row into sorter P1. P2 = start register, P3 = column count
     SorterSort, // Sort the sorter P1. Must be called before SorterNext. Jump to P2 (if > 0) when empty.
     SorterData, // Copy current sorter P1 row to registers starting at P2. P3 = column count.

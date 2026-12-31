@@ -1,6 +1,6 @@
-# Sqawk SQL Reference
+# Sqawk SQL reference
 
-## Data Types
+## Data types
 
 Every value is INTEGER, REAL, TEXT or NULL (what `TYPEOF` reports). `TRUE`
 and `FALSE` are the integers 1 and 0.
@@ -66,7 +66,7 @@ FROM table [alias] [, table2 ...]
 [LIMIT n [OFFSET m] | LIMIT m, n]
 ```
 
-### Column Selection
+### Column selection
 
 ```sql
 SELECT *                        -- all columns
@@ -77,7 +77,7 @@ SELECT col AS alias             -- aliased
 SELECT col alias                -- alias without AS
 ```
 
-### WHERE Operators
+### WHERE operators
 
 | Operator | Example |
 |----------|---------|
@@ -123,7 +123,8 @@ error `recursion limit exceeded`.
 `LIKE` follows SQLite: `%` matches any run of characters and `_` exactly one
 character (not byte), both including newlines; letters compare
 case-insensitively for ASCII only (`'a%'` matches `Alice`, but `'é'` does not
-match `'É'`). `ESCAPE 'c'` makes the character after `c` literal; the escape may be any
+match `'É'`). `ESCAPE 'c'` makes the character after `c` literal; the escape
+may be any
 expression whose text is one character. The pattern
 may be any expression, such as another column. `ILIKE` (not in SQLite) folds
 Unicode case. A NULL value, pattern or escape gives NULL.
@@ -146,14 +147,14 @@ Text with a numeric reading still compares as a number (see Type
 coercion), so a collation matters only between texts. A COLLATE written
 anywhere else is an error (see Unsupported syntax).
 
-### CASE Expression
+### CASE expression
 
 ```sql
 CASE WHEN cond THEN result [WHEN ...] [ELSE default] END
 CASE expr WHEN val THEN result [WHEN ...] [ELSE default] END
 ```
 
-### Aggregate Functions
+### Aggregate functions
 
 | Function | Description |
 |----------|-------------|
@@ -175,7 +176,7 @@ compensated summation, as SQLite does, so `SUM` of `0.1`, `0.2`, `0.3` is
 exactly `0.6`. Text that spells a number is summed as that number; other text
 is skipped.
 
-### String Functions
+### String functions
 
 String functions count characters, not bytes. Unless noted, a NULL argument
 gives NULL, and a number argument is used in its text form.
@@ -214,7 +215,8 @@ encloses the text in them (NULL is `NULL`), `%w` doubles double quotes;
 `%r` is an ordinal (`1st`, `22nd`); `%.3c` repeats the character three
 times; a real is printed from at most 16 significant digits, rounded half
 up, so `%.20f` of 0.1 is `0.10000000000000000000`, while a precision of
-zero for `%f` or `%g` rounds nothing (`%.0f` of 2.5 is `2`); `%s` widths and precisions
+zero for `%f` or `%g` rounds nothing (`%.0f` of 2.5 is `2`); `%s` widths and
+precisions
 count bytes, not characters, unless `!` is given. A missing argument is
 NULL, which prints as 0 or `''`. An unknown conversion ends the output
 (`printf('a%yb')` is `a`), and a result with no output at all is NULL
@@ -236,7 +238,7 @@ past the limit (SQLite returns NULL or wraps the number), or a `REPLACE`,
 `HEX` or concatenation whose result would exceed it is the error "string or
 blob too big". The length is checked before anything is allocated.
 
-### Regular Expressions
+### Regular expressions
 
 | Function | Description |
 |----------|-------------|
@@ -254,7 +256,7 @@ invalid pattern, an unknown flag or a group the pattern does not have is an
 error. `REGEXP` is the operator the sqlite3 shell provides; the three
 functions are named and behave as in DuckDB.
 
-### Math Functions
+### Math functions
 
 | Function | Description |
 |----------|-------------|
@@ -288,7 +290,8 @@ than a silent `0`.
 `ABS` of an integer is an integer, and `ABS(-9223372036854775808)` is an
 `integer overflow` error. `CEIL` and `FLOOR` return an integer argument
 unchanged; text counts as a number only when all of it is one (`'007'` is
-the integer 7, `' 4.5 '` the real 4.5), and any other text is NULL. With one argument, `MIN` and `MAX` are the aggregates.
+the integer 7, `' 4.5 '` the real 4.5), and any other text is NULL. With one
+argument, `MIN` and `MAX` are the aggregates.
 
 `ROUND` returns a real, so a whole result prints with `.0` (see Real output):
 `ROUND(2.0, 2)` is `2.0`.
@@ -332,7 +335,7 @@ are read as a 64-bit two's-complement value (`0xFFFFFFFFFFFFFFFF` is -1);
 more is the error "hex literal too big". Text such as `'0x10'` is not read as
 hex.
 
-### Conditional and Conversion
+### Conditional and conversion
 
 | Expression | Description |
 |------------|-------------|
@@ -361,7 +364,7 @@ column declared `STRING` has NUMERIC affinity (see Data Types).
 - `CAST(text AS NUMERIC)` gives an integer when the number is whole
   (`'3.0'` is 3), else a real. `CAST(1 AS BOOLEAN)` is 1.
 
-### Result Column Names
+### Result column names
 
 Result columns are named as SQLite names them:
 
@@ -381,7 +384,7 @@ column reference is named as written (`id` for a column declared `Id`).
 
 Use `AS` whenever the header is consumed downstream.
 
-### Column Positions in ORDER BY and GROUP BY
+### Column positions in ORDER BY and GROUP BY
 
 As in SQLite, an ORDER BY or GROUP BY term that is an integer literal --
 under any parentheses and unary `+` / `-` -- whose value fits in 32 bits is
@@ -397,7 +400,7 @@ is not a position must name a result column, or the statement fails with
 `1st ORDER BY term does not match any column in the result set`. Inside a
 window (`OVER (ORDER BY 1)`) an integer is always a constant.
 
-### Date/Time Functions
+### Date/time functions
 
 | Function | Description |
 |----------|-------------|
@@ -534,7 +537,7 @@ function and aggregate arguments, UPDATE SET, DELETE WHERE and INSERT VALUES.
   same UPDATE has already changed.)
 - Not supported: row values (`(a, b) IN (SELECT x, y ...)`), `ANY`/`ALL`.
 
-## WITH (Common Table Expressions)
+## WITH (Common table expressions)
 
 ```sql
 WITH [RECURSIVE] name [(col, ...)] AS [[NOT] MATERIALIZED] (query) [, ...]
@@ -562,7 +565,8 @@ DELETE FROM orders WHERE id IN (SELECT id FROM old)
   compound arm whose WHERE is false or a CASE branch not taken -- is never
   computed (so its run-time errors never surface).
 - A CTE is visible to the whole statement, to every CTE of its WITH list --
-  those declared after it and itself included -- and to subqueries. An inner WITH
+  those declared after it and itself included -- and to subqueries. An inner
+  WITH
   shadows an outer CTE of the same name. A CTE body resolves names where it
   is defined, not where it is referenced.
 - A CTE shadows a loaded table of the same name; `main.name` still names the
@@ -628,7 +632,7 @@ a recursive arm, each recursive arm runs once per generation of rows (the
 order of the rows is still SQLite's). Otherwise it runs once per row, which
 re-reads the arm's other tables for every row: slow when they are large.
 
-## Window Functions
+## Window functions
 
 ```sql
 SELECT name, ROW_NUMBER() OVER (ORDER BY salary DESC) FROM employees
@@ -698,7 +702,7 @@ that leave are subtracted from the running compensated sum, GROUP_CONCAT
 drops a leaving value and the separator after it, and an empty GROUP_CONCAT
 is NULL.
 
-## Set Operations
+## Set operations
 
 ```sql
 SELECT ... UNION SELECT ...           -- combined, deduplicated
@@ -833,8 +837,10 @@ CREATE TABLE q (id INT, name TEXT) LOCATION 'pairs.txt'
 
 `CREATE TABLE ... AS` gives the new table the query's result columns.
 Column and table constraints (`PRIMARY KEY`, `NOT NULL`, `DEFAULT`, ...) are
-rejected: sqawk does not enforce them. `STORED AS` takes only `TEXTFILE` and `WITH` only
-`DELIMITER`, `HEADER` and `COMMENTS`; anything else there is an error. A table without `LOCATION`
+rejected: sqawk does not enforce them. `STORED AS` takes only `TEXTFILE` and
+`WITH` only
+`DELIMITER`, `HEADER` and `COMMENTS`; anything else there is an error. A table
+without `LOCATION`
 (every `CREATE TABLE ... AS` table among them) has no file and lasts for the
 run; `CREATE TEMP TABLE` is accepted for such a table.
 
@@ -916,7 +922,8 @@ a condition (WHERE, `NOT`, `AND`, CASE), text is likewise read as a number, so
 
 ## Writeback
 
-Modifications remain in memory unless the `--write` flag is specified. Then
+Batch mode keeps edits in memory unless you pass `--write`. The REPL
+also accepts `.save` and `.write on`. When saving,
 every table that INSERT, UPDATE, DELETE, ALTER TABLE or TRUNCATE changed, or
 that `CREATE TABLE ... LOCATION` created over a file that did not exist, is
 written to its file. A table
@@ -935,7 +942,8 @@ Every target file is checked before any is written: a read-only file fails
 the run (`cannot write 'x.csv': file is read-only`) and no file is written.
 Each file is replaced atomically by renaming a temp file over it, so a file
 with several hard links is split from them (the other links keep the old
-contents); a symlink is followed and stays in place.
+contents). Sqawk follows symlinks and leaves them in place. Atomicity
+applies to each file separately.
 
 ## Transactions
 

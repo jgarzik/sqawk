@@ -1,6 +1,6 @@
 [package]
 name = "tsq"
-version = "0.2.0"
+version.workspace = true
 description = "Test data generator, differential tester and fuzzer for sqawk"
 edition.workspace = true
 rust-version.workspace = true
@@ -17,7 +17,7 @@ clap = { version = "4", features = ["derive"] }
 rand = { version = "0.10", default-features = false, features = ["std"] }
 rand_chacha = "0.10"
 # The differential oracle. The 0.31 line bundles SQLite 3.45.0, the release
-# whose semantics sqawk follows (doc/sql_reference.md); later lines bundle
+# whose semantics sqawk follows (doc/sql-reference.md); later lines bundle
 # newer SQLite releases whose answers differ in places sqawk does not track.
 rusqlite = { version = "0.31", features = ["bundled", "backup", "hooks"] }
 tempfile = "3"

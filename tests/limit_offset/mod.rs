@@ -348,3 +348,52 @@ fn test_offset_beyond_table_size() -> Result<(), Box<dyn std::error::Error>> {
 
     Ok(())
 }
+
+#[test]
+fn ordered_limit_keeps_first_ties_and_respects_distinct() {
+    let mut cmd = assert_cmd::cargo::cargo_bin_cmd!("sqawk");
+    cmd.args([
+        "--no-output-header",
+        "-s",
+        "SELECT id FROM stdin ORDER BY k DESC NULLS LAST LIMIT 1+2;
+         SELECT DISTINCT k FROM stdin ORDER BY k DESC LIMIT 3;
+         SELECT id FROM stdin ORDER BY k DESC LIMIT 2 OFFSET 3;
+         SELECT count(*) FROM (SELECT id FROM stdin ORDER BY k LIMIT -1);
+         SELECT id FROM stdin ORDER BY id DESC LIMIT 2",
+    ])
+    .arg("-")
+    .write_stdin("id,k\n1,\n2,5\n3,5\n4,4\n5,5\n6,3\n7,4\n8,5\n9,5\n10,6\n")
+    .assert()
+    .success()
+    .stdout("10\n2\n3\n6\n5\n4\n5\n8\n10\n10\n9\n");
+}
+
+#[test]
+fn ordered_prefix_matches_full_sort_at_cutoff() {
+    let mut data = String::from("id,k\n");
+    for id in 0..200 {
+        let key = ["a", "B", "A", "", "c", "b", "C"][id % 7];
+        data.push_str(&format!("{id},{key}\n"));
+    }
+    let query = "SELECT id FROM stdin ORDER BY k COLLATE NOCASE NULLS LAST";
+    let run = |suffix: &str| {
+        assert_cmd::cargo::cargo_bin_cmd!("sqawk")
+            .args([
+                "--no-output-header",
+                "-s",
+                &format!("{query} {suffix}"),
+                "-",
+            ])
+            .write_stdin(data.clone())
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone()
+    };
+    let full = String::from_utf8(run("")).unwrap();
+    for limit in [1, 64, 65] {
+        let expected: String = full.split_inclusive('\n').take(limit).collect();
+        assert_eq!(run(&format!("LIMIT {limit}")), expected.as_bytes());
+    }
+}

@@ -1497,7 +1497,7 @@ fn typeof_function() -> TestResult {
     )
 }
 
-/// LPAD/RPAD are documented in doc/sql_reference.md ("Left-pad to length",
+/// LPAD/RPAD are documented in doc/sql-reference.md ("Left-pad to length",
 /// "Right-pad to length") but were unsupported; now implemented. SQLite lacks
 /// them; expected values follow the documented (PostgreSQL) semantics.
 #[test]

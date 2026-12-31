@@ -1,172 +1,83 @@
-# Sqawk User Guide
-
-## Table of Contents
-
-1. [Introduction](#introduction)
-2. [Installation](#installation)
-   - [From Cargo (Recommended)](#from-cargo-recommended)
-   - [Building from Source](#building-from-source) 
-   - [Installation Notes](#installation-notes)
-3. [Getting Started](#getting-started)
-   - [Basic Command Structure](#basic-command-structure)
-   - [Your First Sqawk Command](#your-first-sqawk-command)
-   - [How Sqawk Processes Files](#how-sqawk-processes-files)
-4. [Command Line Options](#command-line-options)
-   - [Options at a Glance](#options-at-a-glance)
-   - [SQL Statement Option (-s)](#sql-statement-option--s)
-   - [SQL File Option (-f)](#sql-file-option--f)
-   - [Interactive Mode (-i)](#interactive-mode--i)
-   - [Write Flag (--write)](#write-flag---write)
-   - [Field Separator Option (-F)](#field-separator-option--f)
-   - [Output Options](#output-options)
-   - [Table Definition Option (--tabledef)](#table-definition-option---tabledef)
-   - [Header Rows](#header-rows)
-   - [Verbose Mode (-v)](#verbose-mode--v)
-   - [Errors and Exit Status](#errors-and-exit-status)
-   - [Help (--help)](#help---help)
-5. [Working with Files](#working-with-files)
-   - [File Format Support](#file-format-support)
-   - [Compressed Files](#compressed-files)
-   - [Defining Schemas with CREATE TABLE](#defining-schemas-with-create-table)
-   - [Table Naming](#table-naming)
-   - [Handling Multiple Files](#handling-multiple-files)
-   - [File Writeback Behavior](#file-writeback-behavior)
-   - [Transactions](#transactions)
-6. [Examples](#examples)
-   - [Basic Queries](#basic-queries)
-   - [Aggregation and Grouping](#aggregation-and-grouping)
-   - [Distinct Values](#distinct-values)
-   - [Joins](#joins)
-   - [Common Table Expressions (WITH)](#common-table-expressions-with)
-   - [Data Modification](#data-modification)
-   - [String Functions](#string-functions)
-   - [SQL Semantics](#sql-semantics)
-   - [System Files](#system-files---tabledef)
-   - [Output Redirection](#output-redirection)
-   - [Reading Standard Input](#reading-standard-input)
-   - [Interactive REPL Session](#interactive-repl-session)
-7. [Working with Large Files](#working-with-large-files)
-8. [Troubleshooting](#troubleshooting)
-9. [Appendices](#appendices)
-   - [Comparing with Other Tools](#comparing-with-other-tools)
-   - [Best Practices](#best-practices)
-   - [Additional Resources](#additional-resources)
-
-## Introduction
-
-Sqawk is an SQL-based command-line tool for processing delimiter-separated files (CSV, TSV, etc.), inspired by the classic `awk` command. It combines the powerful query capabilities of SQL with the simplicity of command-line tools, allowing you to analyze and transform data without setting up a database server.
-
-**Key Features:**
-
-- Process CSV, TSV, and custom-delimited files with SQL queries, gzip and
-  zstd compressed or not, one file per table or several as one
-- No database setup or schema definition required
-- Automatic type inference and cross-file operations
-- Powerful SQL dialect including joins, sorting, filtering, and aggregations
-- Subqueries (scalar, `IN`, `EXISTS`, correlated) and derived tables
-- Common table expressions (`WITH`), including recursive ones
-- Set operations (UNION, INTERSECT, EXCEPT) and window functions
-- Regular expressions, GLOB, collations and SQLite's math functions
-- Results as CSV, TSV, JSON, JSON Lines, Markdown or an aligned table
-- Interactive REPL mode for SQL exploration and execution
-- Safe operation with explicit write-back control
-
-Sqawk is designed for data analysts, developers, system administrators, and anyone who works with tabular data files and wants the power of SQL without the overhead of a full database system.
+# Sqawk user guide
 
 ## Installation
 
-### From Cargo (Recommended)
-
-The simplest way to install Sqawk is through Cargo, Rust's package manager:
+Build with Rust 1.95 or newer.
 
 ```sh
 cargo install --locked sqawk
 ```
 
-This downloads, compiles and installs the latest version of Sqawk from
-crates.io; `--locked` builds with the dependency versions it was tested with.
+To install from a checkout, run `cargo install --locked --path .` at the
+repository root. See [testing](testing.md) for the developer tools.
 
-### Building from Source
+The [releases page](https://github.com/jgarzik/sqawk/releases) lists
+available binaries. The release workflow builds Linux x86-64 archives,
+Debian and RPM packages, a macOS arm64 archive and a Windows x86-64 zip.
+Check downloaded assets against `SHA256SUMS`. The Linux packages require
+glibc 2.39 or newer.
 
-To build from source:
+The Linux x86-64 image runs `sqawk` in `/data`. Pipe input with `-i` on the
+Docker command and `-` as the Sqawk operand.
 
-1. Clone the repository:
-   ```sh
-   git clone https://github.com/jgarzik/sqawk.git
-   cd sqawk
-   ```
-
-2. Build and install using Cargo:
-   ```sh
-   cargo install --locked --path .
-   ```
-
-### Installation Notes
-
-- Sqawk is designed to work on Linux, macOS, and Windows systems where Rust is supported
-- Building requires Rust 1.95 or newer
-- The binaries are self-contained with no runtime dependencies
-- Installing the crate provides the `sqawk` command. The source tree also
-  contains `tsq`, a development-only generator of deterministic multi-table
-  test data, differential tester against SQLite, writeback and command-line
-  fuzzer and performance runner; it is not installed. Run
-  `cargo run -p tsq -- --help` from a checkout, or see the
-  [project README](../README.md#tsq---test-data-generator-differential-tester-and-fuzzer-development-only)
-
-## Getting Started
-
-### Basic Command Structure
-
-The basic structure of a Sqawk command is:
-
+```sh
+printf 'n\n3\n4\n' | docker run --rm -i ghcr.io/jgarzik/sqawk:latest \
+  -s 'SELECT sum(n) FROM stdin' -
 ```
+
+## Getting started
+
+### Basic command structure
+
+```text
 sqawk [OPTIONS] [FILES]...
 ```
 
-Where:
-- `OPTIONS` include SQL statements and other flags
+- `OPTIONS` include SQL statements and flags.
 - `FILES` are the delimiter-separated files to process. They are optional:
   with none there are no tables, so `sqawk -s "SELECT 2 * 21"` or a script
   that creates its own tables runs as is, and standard input is read only
-  when `-` is named. Each may be written as `[table_name=]file_path`, and a path of `-`
-  reads [standard input](#reading-standard-input). The part before `=` names
-  the table only when it is made of letters, digits and `_` (so a path such
+  when `-` is named. Each may be written as `[table_name=]file_path`, and a
+  path of `-` reads [standard input](#reading-standard-input).
+  The part before `=` names the table only when it consists of letters,
+  digits and `_` (so a path such
   as `k=v/e.csv` in a directory named `k=v` still works when `v/e.csv` does
   not exist); otherwise the table is named after the file without its
   extension. An empty table name (`=e.csv`, or a file named `.csv`) is an
   error, and so is loading the same file twice under different names
 
-### Your First Sqawk Command
+### Your first Sqawk command
 
-Let's start with a simple example. If you have a CSV file named `employees.csv` with this content:
+Save these rows as `employees.csv`.
 
-```
+```csv
 id,name,department,salary
 1,Alice,Engineering,75000
 2,Bob,Marketing,65000
 3,Charlie,Engineering,80000
 ```
 
-You can query it with:
+Select the engineering team.
 
 ```sh
 sqawk -s "SELECT * FROM employees WHERE department = 'Engineering'" employees.csv
 ```
 
-The output will be:
+Sqawk prints the header and matching rows.
 
-```
+```csv
 id,name,department,salary
 1,Alice,Engineering,75000
 3,Charlie,Engineering,80000
 ```
 
-### How Sqawk Processes Files
+### How Sqawk processes files
 
 When you run a Sqawk command:
 
 1. Sqawk loads each specified file into memory as a table
-2. Table names are derived from file names (without extensions) or can be explicitly assigned
+2. Table names are derived from file names (without extensions) or can be
+   explicitly assigned
 3. The first line of every file is its header row of column names, unless
    `--no-header` or `--tabledef` says the file has none (see
    [Header Rows](#header-rows))
@@ -177,9 +88,9 @@ When you run a Sqawk command:
 6. Results are displayed on the console
 7. If `--write` is specified, modified tables are saved back to the source files
 
-## Command Line Options
+## Command line options
 
-### Options at a Glance
+### Options at a glance
 
 | Option | Description |
 |--------|-------------|
@@ -200,7 +111,7 @@ When you run a Sqawk command:
 
 At least one `-s` or `-f` is required unless `-i` is given.
 
-### SQL Statement Option (-s)
+### SQL statement option (`-s`)
 
 The `-s` option specifies an SQL statement to execute:
 
@@ -214,9 +125,10 @@ You can provide multiple SQL statements by using multiple `-s` options:
 sqawk -s "SELECT COUNT(*) FROM data" -s "SELECT AVG(value) FROM data" data.csv
 ```
 
-Statements are executed in sequence, with each operating on the current state of the tables.
+Statements are executed in sequence, with each operating on the current state
+of the tables.
 
-### SQL File Option (-f)
+### SQL file option (`-f`)
 
 `-f FILE` (or `--file FILE`) runs the SQL statements in a file. A file may
 hold several statements separated by `;`, and a file with no statements
@@ -240,9 +152,9 @@ sqawk -s "SELECT COUNT(*) FROM data" -f fix.sql -s "SELECT COUNT(*) FROM data" d
 `-f -` and a `-` file operand cannot be used together: standard input can
 supply the SQL or a table, not both.
 
-### Interactive Mode (-i)
+### Interactive mode (`-i`)
 
-The `-i` (or `--interactive`) option launches Sqawk in REPL (Read-Eval-Print Loop) mode, providing an interactive SQL shell similar to the sqlite3 command-line utility:
+Run `sqawk -i` or `sqawk --interactive` to open the SQL shell.
 
 ```sh
 sqawk -i data.csv employees.csv
@@ -287,7 +199,7 @@ single line.
 
 **Example REPL Session:**
 
-```
+```text
 $ sqawk -i employees.csv sales.csv
 Welcome to Sqawk interactive mode!
 Enter SQL statements or commands, terminate with ';'.
@@ -329,7 +241,7 @@ Things in that transcript worth calling out:
   time, not per column, so there is no column type for `.schema` to report.
   A table made with CREATE TABLE shows each column's type as declared
   (`BIGINT`, `VARCHAR(20)`, ...). See
-  [Type coercion](sql_reference.md#type-coercion).
+  [Type coercion](sql-reference.md#type-coercion).
 - Row counts are only printed after `.changes on`; the default is off.
 - On a terminal, results print as an aligned table; `.mode csv` (or any
   other format, see [Output Options](#output-options)) changes that.
@@ -360,7 +272,7 @@ carries only what the commands produce -- query results (CSV, exactly as
 row counts, and the output of `.tables`, `.schema`, `.print`, `.show`,
 `.help` and `.version`:
 
-```
+```text
 $ printf 'SELECT name FROM employees LIMIT 2;\n.tables\nSELECT COUNT(*) FROM employees' | sqawk -i employees.csv
 name
 Alice
@@ -389,9 +301,9 @@ The interactive mode is particularly useful for:
 - Performing multiple operations in sequence
 - Learning and experimenting with SQL
 
-### Write Flag (--write)
+### Write flag (`--write`)
 
-By default, Sqawk doesn't modify your files, only reading from them and displaying results. To save changes back to the original files, use the `--write` flag (or its shorthand `-w`):
+Use `--write` or `-w` to save batch changes to the original files.
 
 ```sh
 sqawk -s "DELETE FROM data WHERE status = 'expired'" data.csv --write
@@ -428,11 +340,11 @@ Important notes about the write behavior:
 - A table read from standard input, or from several files as one table, has
   no file to write: if it was modified, `--write` fails and writes nothing
 - NULL is written as an empty field
-- Without `--write`, your files remain untouched regardless of the SQL operations
+- Batch commands without `--write` leave input files untouched
 
-### Field Separator Option (-F)
+### Field separator option (`-F`)
 
-The `-F` option (long form `--field-separator`) allows you to specify a custom field separator for your files:
+Use `-F` or `--field-separator` to override delimiter detection.
 
 ```sh
 # Process a tab-delimited file that does not end in .tsv
@@ -459,11 +371,11 @@ A file read with the default delimiter that comes out as a single column,
 although its header contains `;`, `|` or a tab, gets a warning on stderr
 suggesting the `-F` that would split it (the run itself goes on):
 
-```
+```text
 sqawk: warning: sales.csv loaded as one column, but its header contains ';' (for ';'-separated input use -F ';')
 ```
 
-### Output Options
+### Output options
 
 Query results are written to stdout, one result set per statement, as rows
 are produced. By default each is a delimited file starting with a header
@@ -506,9 +418,11 @@ sqawk -F '|' --output-delimiter '\t' --no-output-header \
     -s "SELECT name, total FROM sales" sales.txt
 ```
 
-### Table Definition Option (--tabledef)
+### Table definition option (`--tabledef`)
 
-The `--tabledef` option allows you to define column names for files that don't have header rows, such as system files like `/etc/passwd`. A table named by `--tabledef` has no header row: its first line is data.
+The `--tabledef` option allows you to define column names for files that don't
+have header rows, such as system files like `/etc/passwd`. A table named by
+`--tabledef` has no header row: its first line is data.
 
 ```sh
 # Process /etc/passwd with meaningful column names
@@ -540,7 +454,7 @@ sqawk -F: \
     passwd=/etc/passwd group=/etc/group
 ```
 
-### Header Rows
+### Header rows
 
 - The first line of every file, whatever its extension, and of standard
   input is its header. sqawk never guesses
@@ -561,7 +475,7 @@ sqawk --no-header -s "SELECT a, b FROM pairs WHERE b > 10" pairs.csv
 sqawk -F: --no-header -s "SELECT a, f FROM passwd WHERE c >= 1000" /etc/passwd
 ```
 
-### Verbose Mode (-v)
+### Verbose mode (`-v`)
 
 `-v` (or `--verbose`) reports what sqawk is doing; `-vv` adds the internals:
 
@@ -569,7 +483,7 @@ sqawk -F: --no-header -s "SELECT a, f FROM passwd WHERE c >= 1000" /etc/passwd
 sqawk -v -s "UPDATE data SET flag = 1 WHERE id > 1000" --write data.csv
 ```
 
-```
+```text
 Loaded 1 tables in 41.7 ms
 Table 'data': 250000 rows, 8 columns
 Executing SQL: UPDATE data SET flag = 1 WHERE id > 1000
@@ -589,12 +503,12 @@ Verbose output goes to standard error, so it never mixes with query results.
 The format of these lines is not stable, so do not parse them.
 A closed or failing stderr never stops a run.
 
-### Errors and Exit Status
+### Errors and exit status
 
 Every error is reported on standard error as a single line, and sqawk exits
 with status 1:
 
-```
+```text
 $ sqawk -s "SELECT nmae FROM employees" employees.csv
 sqawk: no such column: nmae
 $ sqawk -s "SELECT 1" missing.csv
@@ -604,7 +518,7 @@ sqawk: cannot open 'missing.csv': No such file or directory
 In a script of several statements the message names the statement that
 failed (the rows of the statements before it have been printed):
 
-```
+```text
 $ sqawk -s "UPDATE t SET n = n + 1; SELECT nmae FROM t" t.csv
 sqawk: statement 2: no such column: nmae
 ```
@@ -612,7 +526,7 @@ sqawk: statement 2: no such column: nmae
 A name that is not a plain identifier must be quoted, and the messages say
 so for the usual cases:
 
-```
+```text
 $ sqawk -s "SELECT * FROM my-data" my-data.csv
 sqawk: Expected: end of statement, found: - at Line: 1, Column: 17 (to use my-data as a name, quote it: "my-data")
 $ sqawk -s "SELECT * FROM data.csv" data.csv
@@ -625,7 +539,7 @@ status 2. A run that succeeds exits with status 0. In the REPL, an error is
 printed in the same `sqawk: <message>` form and the session continues; see
 [Interactive Mode](#interactive-mode--i) for the REPL's exit status.
 
-### Help (--help)
+### Help (`--help`)
 
 For a quick reference of all available options:
 
@@ -633,9 +547,9 @@ For a quick reference of all available options:
 sqawk --help
 ```
 
-## Working with Files
+## Working with files
 
-### File Format Support
+### File format support
 
 Sqawk supports various delimiter-separated file formats:
 
@@ -646,18 +560,19 @@ Sqawk supports various delimiter-separated file formats:
   [Compressed Files](#compressed-files))
 
 File format detection follows these rules:
-1. If a specific delimiter is provided with `-F`, it's used regardless of file extension
+1. If a specific delimiter is provided with `-F`, it's used regardless of file
+   extension
 2. Files with a `.tsv` or `.tab` extension (any case) use tab
 3. Every other file -- `.csv`, `.txt`, `.log`, no extension -- uses comma, as
    does standard input
 
-#### Comment Support
+#### Comment support
 
 By default a line starting with `#` is an ordinary record. With
 `--comments`, lines that begin with `#` are skipped when files are read (any
 file type), and `--write` puts them back where they were:
 
-```
+```text
 # This line is a comment and will be ignored
 id,name,department,salary
 1,Alice,Engineering,75000
@@ -670,7 +585,7 @@ Comment support is useful for:
 - Temporarily excluding rows from processing
 - Adding version information or data provenance details
 
-#### Rows With The Wrong Field Count
+#### Rows with the wrong field count
 
 - A row with **too few** fields is padded with NULL
 - A row with **too many** fields is an error naming the line, since there is
@@ -684,7 +599,7 @@ a,b,c
 4,5,6
 ```
 
-```
+```text
 $ sqawk -s "SELECT a, b, c, c IS NULL FROM short" short.csv
 a,b,c,c IS NULL
 1,2,,1
@@ -698,7 +613,7 @@ a,b,c
 1,2,3,4
 ```
 
-```
+```text
 $ sqawk -s "SELECT * FROM long" long.csv
 sqawk: long.csv: line 2: record has 4 fields, but the table has 3 columns
 ```
@@ -718,7 +633,7 @@ Completely empty input is a different matter. The first line is the header, so
 a file or pipe with no content has no column names and is rejected with *"has
 no header row"* rather than loading an unusable table.
 
-### Compressed Files
+### Compressed files
 
 A gzip or zstd file is read as it is: sqawk recognizes it by its first bytes
 (whatever its name), decompresses it as it reads, and names the table after
@@ -738,7 +653,7 @@ not changed do not). `CREATE TABLE ... LOCATION 'new.csv.gz'` creates a
 gzip file (`.zst`: zstd). A file that is not valid in its format is an
 error naming it (*"cannot open 'x.csv.gz': ..."*).
 
-### Defining Schemas with CREATE TABLE
+### Defining schemas with CREATE TABLE
 
 Besides the tables loaded from input files, you can create tables with the
 CREATE TABLE statement. This is useful for:
@@ -748,14 +663,14 @@ CREATE TABLE statement. This is useful for:
   [An Existing File](#an-existing-file))
 - Defining the file, and its delimiter, that a new table is written to
 
-#### Basic CREATE TABLE Syntax
+#### Basic CREATE TABLE syntax
 
 ```sql
 CREATE TABLE table_name (
     column1 data_type,
     column2 data_type,
     ...
-) [LOCATION 'file_path'] 
+) [LOCATION 'file_path']
   [STORED AS TEXTFILE]
   [WITH (DELIMITER='...', HEADER=true|false, COMMENTS=true|false)]
 ```
@@ -774,17 +689,17 @@ CREATE TABLE employees (
   WITH (DELIMITER=',');
 ```
 
-#### Supported Data Types
+#### Supported data types
 
 Any type name is accepted (`INT`, `BIGINT`, `VARCHAR(20)`, `DECIMAL(10,2)`,
 `FLOAT`, `TEXT`, `BOOLEAN`, ...), and `.schema` shows each column's type as
 declared. Every column needs a type: `CREATE TABLE t (a)` is a parse error.
 Column types are not enforced: as in a loaded table, each value keeps its own
 type, so `INSERT INTO t VALUES ('abc')` stores the text `abc` in an `INT`
-column. See [Data Types](sql_reference.md#data-types) for how a type name
+column. See [Data Types](sql-reference.md#data-types) for how a type name
 maps to an affinity.
 
-#### Setting File Location and Format
+#### Setting file location and format
 
 Use the LOCATION clause to specify where the table data should be stored:
 
@@ -808,7 +723,7 @@ CREATE TABLE users (
 ) LOCATION './users.csv' STORED AS TEXTFILE
 ```
 
-#### Specifying Custom Delimiters
+#### Specifying custom delimiters
 
 Without a WITH clause, the file gets the delimiter it will be loaded with: tab
 for a `.tsv` or `.tab` path, comma for any other. So a table created with
@@ -827,7 +742,7 @@ CREATE TABLE server_logs (
   WITH (DELIMITER='\t')
 ```
 
-#### An Existing File
+#### An existing file
 
 When the `LOCATION` file already exists, the declared columns are its schema
 (as for a Hive external table): the file is loaded under the declared names,
@@ -893,7 +808,7 @@ statement runs. A `LOCATION` that does not exist yet is a new, empty table,
 created by `--write` (with a header line of the declared names, or none
 under `HEADER=false`).
 
-#### Working with Created Tables
+#### Working with created tables
 
 After creating a table, you can insert data and query it:
 
@@ -920,7 +835,7 @@ sqawk -s "CREATE TABLE data (id INT, value FLOAT) LOCATION './output.csv';
 
 No input file is needed when the script creates every table it uses.
 
-### Table Naming
+### Table naming
 
 By default, the table name is derived from the filename (without extension,
 and without a `.gz` / `.zst` before it):
@@ -940,7 +855,7 @@ This is particularly useful when:
 - Wanting more descriptive table names than the filename
 - Loading multiple files that would otherwise have name conflicts
 
-### Handling Multiple Files
+### Handling multiple files
 
 Sqawk can process multiple files in a single command:
 
@@ -970,26 +885,14 @@ compressed. A pattern needs a `NAME=` and must match at least one file. Such
 a table can be queried and changed in memory, but `--write` refuses to save
 it (nothing is written) since its rows have no single file to go back to.
 
-### File Writeback Behavior
+### File writeback behavior
 
-Sqawk follows a safe-by-default approach to file modification:
-
-- Files are never modified unless the `--write` flag is provided
-- Only tables that were actually changed are written back
-- When writing back:
-  - Unchanged cells are written back byte for byte
-  - Original delimiter, header line (or its absence) and line endings are preserved
-  - Column and row order remain the same
-  - NULL is written as an empty field
-  - The file keeps its permissions and its gzip / zstd compression; a symlink
-    keeps pointing at the rewritten file
-  - Hard links to the file are broken: the file is replaced, not rewritten in place
-- A read-only target file fails the whole run before any file is written
-
-Example of safe write behavior:
+Batch mode requires `--write`. The REPL also accepts `.save` and `.write on`.
+Each file replacement is atomic. A later failure can leave earlier files
+updated. See the [write flag](#write-flag---write) for preservation rules.
 
 ```sh
-# Only data.csv is rewritten; lookup.csv was read by the SELECT but never modified
+# Only data.csv is rewritten; the subquery only reads lookup.csv
 sqawk -s "DELETE FROM data WHERE code NOT IN (SELECT code FROM lookup)" \
       -s "SELECT * FROM data" \
       data.csv lookup.csv --write
@@ -1026,7 +929,8 @@ sqawk -s "BEGIN" -s "DELETE FROM data WHERE year < 2020" \
 ```
 
 - `BEGIN DEFERRED`, `IMMEDIATE` and `EXCLUSIVE` all act as `BEGIN`
-- `BEGIN` inside a transaction, and `COMMIT` / `ROLLBACK` outside one, are errors
+- `BEGIN` inside a transaction, and `COMMIT` / `ROLLBACK` outside one, are
+  errors
 - A transaction still open when the statements run out (or the REPL exits)
   is rolled back, and with `--write` nothing it changed is written
 - In the REPL with `.write on`, nothing is saved until `COMMIT`; `.save` and
@@ -1035,7 +939,7 @@ sqawk -s "BEGIN" -s "DELETE FROM data WHERE year < 2020" \
 
 ## Examples
 
-### Basic Queries
+### Basic queries
 
 ```sh
 # Count records
@@ -1051,7 +955,7 @@ sqawk -s "SELECT * FROM data ORDER BY date DESC" data.csv
 sqawk -s "SELECT * FROM data LIMIT 10" data.csv
 ```
 
-### Aggregation and Grouping
+### Aggregation and grouping
 
 ```sh
 # Basic statistics
@@ -1065,7 +969,7 @@ sqawk -s "SELECT region, COUNT(*) AS orders, SUM(amount) AS total
           FROM orders GROUP BY region ORDER BY total DESC" orders.csv
 ```
 
-### Distinct Values
+### Distinct values
 
 ```sh
 # Unique values in a column
@@ -1097,7 +1001,7 @@ sqawk -s "SELECT u.name, p.name AS product, o.date
       users.csv orders.csv products.csv
 ```
 
-### Common Table Expressions (WITH)
+### Common table expressions (WITH)
 
 `WITH` names a query for the statement that follows, which reads it like a
 table:
@@ -1107,7 +1011,7 @@ sqawk -s "WITH big AS (SELECT * FROM employees WHERE salary > 70000)
           SELECT department, COUNT(*) FROM big GROUP BY department" employees.csv
 ```
 
-```
+```text
 department,COUNT(*)
 Engineering,1
 Sales,2
@@ -1117,7 +1021,7 @@ A CTE that names itself in a `UNION ALL` arm is recursive: the first arm
 seeds the rows, and the second runs on each new row until it produces no
 more. Given `staff.csv`:
 
-```
+```text
 id,name,manager
 1,Ann,
 2,Bob,1
@@ -1140,7 +1044,7 @@ sqawk -s "WITH RECURSIVE chain(id, name, depth, path) AS (
           SELECT name, depth, path FROM chain" staff.csv
 ```
 
-```
+```text
 name,depth,path
 Ann,0,Ann
 Bob,1,Ann > Bob
@@ -1164,10 +1068,10 @@ sqawk -s "WITH RECURSIVE under(id) AS (
 A recursion that nothing stops runs forever; end it with a WHERE condition
 in the recursive arm, or with `LIMIT` on the CTE body
 (`... UNION ALL SELECT i + 1 FROM n LIMIT 10`). See the
-[SQL reference](sql_reference.md#with-common-table-expressions) for the
+[SQL reference](sql-reference.md#with-common-table-expressions) for the
 full rules.
 
-### Data Modification
+### Data modification
 
 ```sh
 # Update values
@@ -1183,7 +1087,7 @@ sqawk -s "INSERT INTO data (id, name, status) VALUES (100, 'New Item', 'active')
 `INSERT INTO data VALUES (...)` without a column list needs exactly one value
 per column of `data`; any other count is an error.
 
-### String Functions
+### String functions
 
 ```sh
 # Case conversion
@@ -1199,10 +1103,10 @@ sqawk -s "UPDATE data SET phone = REPLACE(phone, '-', '')" data.csv --write
 sqawk -s "SELECT dept, GROUP_CONCAT(name, '; ') FROM staff GROUP BY dept" staff.csv
 ```
 
-### SQL Semantics
+### SQL semantics
 
 Sqawk answers as SQLite does, with a few documented exceptions (see "Differences
-from SQLite" in the [SQL reference](sql_reference.md)):
+from SQLite" in the [SQL reference](sql-reference.md)):
 
 - Integer arithmetic stays integer: `5 / 2` is `2`, `7 % 3` is `1`; overflow
   becomes a real, and division by zero is NULL.
@@ -1213,7 +1117,7 @@ from SQLite" in the [SQL reference](sql_reference.md)):
 - Syntax that parses but is not implemented (`RETURNING`,
   `DELETE ... USING`, ...) is an error, never silently ignored.
 
-### System Files (--tabledef)
+### System files (`--tabledef`)
 
 ```sh
 # Query /etc/passwd
@@ -1225,7 +1129,7 @@ sqawk -F: --tabledef=passwd:user,pass,uid,gid,gecos,home,shell \
 sqawk -F: --no-header -s "SELECT a, f FROM passwd WHERE c >= 1000" /etc/passwd
 ```
 
-### Output Redirection
+### Output redirection
 
 ```sh
 # Export filtered data to new file
@@ -1244,7 +1148,8 @@ sqawk --format markdown -s "SELECT region, SUM(total) AS total FROM sales GROUP 
 ```
 
 In CSV output the delimiter is whatever `--output-delimiter` says, else
-`-F`, and comma when neither is given. It does not follow the input file's delimiter,
+`-F`, and comma when neither is given. It does not follow the input file's
+delimiter,
 which is what makes the conversion above work. `--no-output-header` drops
 the header line, for appending to an existing file:
 
@@ -1259,7 +1164,7 @@ consisting of a single NULL prints as `""` so that it is not a blank line.
 When the reader goes away (`sqawk ... | head`), sqawk stops printing quietly
 and exits successfully.
 
-### Reading Standard Input
+### Reading standard input
 
 A file operand of `-` reads standard input, so sqawk can sit in the middle of a
 pipeline:
@@ -1293,13 +1198,13 @@ Points to note:
   for the same reason: the REPL reads its own commands from standard input,
   and reading a table from it would swallow the rest of the session
 
-### Interactive REPL Session
+### Interactive REPL session
 
 ```sh
 sqawk -i sales.csv customers.csv
 ```
 
-```
+```text
 sqawk> .tables
 Tables:
   customers
@@ -1338,56 +1243,26 @@ An unaliased expression takes its SQL text as its column header --
 (`c.name` is headed `name`), as in SQLite; use `AS` when the header matters
 downstream.
 
-## Working with Large Files
+## Working with large files
 
 Sqawk holds all of its tables in memory for the whole run, so the data must
 fit in RAM.
 
-**How much memory.** A loaded table takes about four to five times its
-file's size in parsed values (text of up to 24 bytes is stored inline,
-without a separate allocation). Under `--write` or `-i` the file's own
-bytes are kept as well, so that writeback can reproduce untouched rows
-exactly; otherwise the file is parsed as it is read and never held whole.
-Rows are printed as a query produces them, so `SELECT * FROM big` needs
-nothing beyond the loaded table; a query that must see every row before
-its first output (ORDER BY, DISTINCT, GROUP BY, window functions) holds
-those rows too. Measured on a 66 MB CSV of one million 10-column rows:
+Memory depends on the number of cells, text lengths and query plan.
+With `--write` or `-i`, allow space for the original file bytes and row
+offsets too. Size compressed inputs by the decompressed data.
 
-| Query | Peak memory | With `--write` |
-|-------|-------------|----------------|
-| `SELECT COUNT(*) FROM big` | 285 MB | 370 MB |
-| `SELECT * FROM big WHERE score > 95` (5% of rows) | 285 MB | 370 MB |
-| `SELECT city, COUNT(*) FROM big GROUP BY city` | 385 MB | 470 MB |
-| `SELECT * FROM big` | 285 MB | 370 MB |
-| `SELECT * FROM big ORDER BY amount` | 595 MB | 675 MB |
-
-**Tips for handling large files:**
-
-1. **Sort less**: the table is loaded in full whatever the query, but rows
-   stream to the output unless the query sorts or groups them; a WHERE
-   clause before an ORDER BY keeps the sorted set small
-   ```sh
-   sqawk -s "SELECT * FROM large_data WHERE date > '2023-01-01'" large_data.csv
-   ```
-
-2. **Process in batches**: split a file that does not fit and process the
-   pieces (each piece needs the header line)
-   ```sh
-   # First million data rows (Unix/Linux)
-   head -n 1000001 large_data.csv > batch1.csv
-   sqawk -s "SELECT * FROM batch1 WHERE value > 100" batch1.csv
-   ```
-
-3. **Joins**: an equality join builds a hash index on its inner table, so it
-   needs memory for that index on top of both tables, and its result set grows
-   with the number of matches
-   ```sh
-   sqawk -s "SELECT a.id, b.name FROM large_a a INNER JOIN large_b b ON a.id = b.id WHERE a.region = 'West'" large_a.csv large_b.csv
-   ```
+- Filter before sorting. For a simple `ORDER BY ... LIMIT` with a positive
+  limit up to 64, no `DISTINCT` and no `OFFSET`, the output sorter keeps
+  only the best rows. The input still occupies memory.
+- Allow extra space for hash joins, grouping and window functions.
+- Use CSV, TSV or JSON Lines to stream output. The aligned table and
+  Markdown formats buffer results to measure column widths.
+- If you split a file, respect quoted records that span lines. Repeat the
+  header in each part. Sorting or aggregating parts independently can
+  change the answer.
 
 ## Troubleshooting
-
-**Common Issues and Solutions:**
 
 1. **"no such table" error**:
    - A table is named after its file without the extension (and without
@@ -1436,14 +1311,11 @@ those rows too. Measured on a 66 MB CSV of one million 10-column rows:
      regular data
 
 7. **Memory limitations**:
-   - Every input table is held in memory: expect four to five times the
-     file size (about six under `--write`), plus whatever a sort or grouping
-     holds (see [Working with Large Files](#working-with-large-files))
-   - Filter with WHERE before ORDER BY, DISTINCT or GROUP BY
-   - Split a file that does not fit and process the pieces
+   - Allow space for all input tables, temporary indexes and sort keys.
+     See [working with large files](#working-with-large-files).
 
 8. **Changes not saved**:
-   - Remember to use the `--write` flag to save changes
+   - Use `--write` for batch edits or `.save` in the REPL
    - Only modified tables are written back
    - Check verbose output (`-v`): it lists every file written
 
@@ -1452,41 +1324,13 @@ those rows too. Measured on a 66 MB CSV of one million 10-column rows:
    - The error message names the token where parsing failed, with its line
      and column, and in a script of several statements the number of the
      statement that failed
-   - Verify SQL statement syntax, particularly quotes, parentheses, and required clauses
+   - Verify SQL statement syntax, particularly quotes, parentheses, and
+     required clauses
 
 10. **Special characters in files**:
-   - For files with quotes or special characters, Sqawk follows CSV escaping rules
+   - For files with quotes or special characters, Sqawk follows CSV escaping
+     rules
    - If encountering parsing issues, check for malformed CSV data
 
-For more help, use the verbose mode (`-v`) to see detailed information about processing.
-
-## Appendices
-
-### Comparing with Other Tools
-
-**Sqawk vs. SQL Databases:**
-- Sqawk: No setup, works directly with files, perfect for ad-hoc analysis
-- SQL Databases: Better for persistent storage, indexing, and concurrent access
-
-**Sqawk vs. Awk:**
-- Sqawk: SQL-based, better for complex joins and aggregations
-- Awk: Pattern-matching focus, better for line-by-line text processing
-
-**Sqawk vs. CSV Processing Libraries:**
-- Sqawk: Immediate SQL interface without programming
-- Libraries: More flexible but require writing code
-
-### Best Practices
-
-1. **Start with read-only operations** before using `--write` to modify files
-2. **Use version control** or backups before modifying important data files
-3. **Qualify column names** with table names in multi-table queries
-4. **Use verbose mode** (`-v`) when learning or debugging
-5. **Chain SQL statements** with `-s` or `;` when it reads more clearly; each
-   statement produces its own result and sees the effects of the ones before it
-6. **Test on sample data** before processing large files
-
-### Additional Resources
-
-- [SQL Language Reference](sql_reference.md) - Complete guide to Sqawk's SQL dialect
-- [GitHub Repository](https://github.com/jgarzik/sqawk) - Source code and issue tracking
+For more help, use the verbose mode (`-v`) to see detailed information about
+processing.

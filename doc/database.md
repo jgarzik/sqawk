@@ -1,37 +1,25 @@
-# Sqawk In-Memory Database Documentation
+# Database design
 
-## Overview
+Sqawk loads input tables into memory, runs each SQL statement in order and
+streams results to an output sink. It stores source layout alongside values
+so that saving an edit can preserve untouched records. The engine uses its
+own bytecode interpreter. Only the differential tests depend on SQLite.
 
-Sqawk implements a lightweight in-memory database engine that supports SQL operations on delimiter-separated data (CSV, TSV, etc.). The database is designed for performance and simplicity, focusing on providing essential SQL functionality for data analysis tasks directly on delimiter-separated files without requiring an external database engine.
-
-## Table of Contents
-
-1. [Data Model](#data-model)
-2. [Architecture](#architecture)
-3. [File I/O Patterns](#file-io-patterns)
-4. [Storage](#storage)
-5. [Performance Considerations](#performance-considerations)
-6. [Join Implementation](#join-implementation)
-7. [Current System Limitations](#current-system-limitations)
-
-## Data Model
+## Data model
 
 ### Tables
 
-Tables in Sqawk are in-memory representations of delimiter-separated files. Each table has:
-
-- A unique name (derived from the file's filename or explicitly provided)
-- A set of named columns (see [Where Columns Come From](#where-columns-come-from))
-- Zero or more rows of data
-- Optional metadata including the source file path and delimiter information
+A table owns named columns and rows, plus the file layout for file-backed
+data. A query can also create a table with no source file.
 
 Column names are looked up case-insensitively (`Table::column_index`), the
 one lookup used by SELECT, INSERT column lists and UPDATE SET.
 
-### Rows and Columns
+### Rows and columns
 
 - **Rows**: Represented as vectors of values with one element per column
-- **Columns**: Identified by name, with automatic type inference based on content
+- **Columns**: Identified by name, with automatic type inference based on
+  content
 - **Schema**: The column names come from one of the sources listed under
   [Where Columns Come From](#where-columns-come-from)
 - **Column Types**: A loaded column has no declared type; a column created by
@@ -50,9 +38,9 @@ one lookup used by SELECT, INSERT column lists and UPDATE SET.
   other text compares byte by byte, or under an explicit `COLLATE NOCASE` /
   `RTRIM` (`src/vm/collate.rs`). DISTINCT, GROUP BY and the compound
   operators keep text `'1'` and integer `1` apart. See
-  [SQL Reference](sql_reference.md#type-coercion) for the exact rules
+  [SQL Reference](sql-reference.md#type-coercion) for the exact rules
 
-### Where Columns Come From
+### Where columns come from
 
 A table's columns are defined in exactly one of these ways:
 
@@ -84,31 +72,16 @@ a scratch table, which has no file and is never written. Declared types are
 recorded (`.schema` shows them) but not enforced: every value keeps its own
 type.
 
-### Table Lifecycle
+### Table lifecycle
 
-Tables are loaded from delimiter-separated files at startup and can be modified through SQL operations. Sqawk uses a safe, sed-like writeback model:
+The database tracks changes per table. Creating a new `LOCATION` marks
+the table even if it has no rows. Loading an existing file leaves it
+clean. Dropping a table removes its mark and leaves the file alone.
 
-1. **Default Behavior**: All modifications remain in memory only
-2. **Tracking Changes**: The database keeps the set of modified tables
-   (`Database::modified`, set by `Database::mark_modified`): INSERT, UPDATE,
-   DELETE, ALTER TABLE and TRUNCATE mark a table, CREATE TABLE marks the new
-   one unless its `LOCATION` file already exists (so a new `CREATE TABLE ...
-   LOCATION` file is written even with no rows, while loading an existing
-   one is not a modification), and DROP TABLE removes the mark with the
-   table
-3. **Write on Exit**: Modified tables are only written back to their source files if:
-   - The `--write` (or `-w`) flag is explicitly provided
-   - The table was actually modified by one of those statements
-   - The table has a file: a scratch table (CREATE TABLE without LOCATION,
-     CREATE TABLE ... AS) is skipped. A table read from standard input or
-     from several files is an error instead
-4. **Safe Execution**: Without the `--write` flag, source files remain untouched regardless of operations performed
-5. **Write Only Modified**: Only tables that were changed are written; unmodified tables are not rewritten
-6. **Check First**: Every target is checked before any file is written; a
-   read-only file, or a directory that cannot take the temp file, fails the
-   run with no file written
-7. **Format Preservation**: The file's delimiter, layout and compression
-   (gzip / zstd) are kept on writeback
+Batch mode saves modified tables at successful exit with `--write`. The
+REPL also supports `.save` and `.write on`. Scratch tables have no file and
+are skipped. Trying to save a modified table backed by standard input or
+multiple files fails before any file changes.
 
 ### Transactions
 
@@ -126,23 +99,7 @@ Savepoints are not supported.
 
 `-v` lists every file written.
 
-## Architecture
-
-The in-memory database system consists of these primary components:
-
-### Table Module
-
-The `Table` struct represents an in-memory table with:
-- Column metadata
-- Row data
-- Methods for accessing and manipulating rows
-- The source file's layout (`FileLayout`) and, when the run can write it
-  back, its bytes (`RawRows`, see Storage)
-
-### SQL Execution: a bytecode VM
-
-SQL is not interpreted against the tables directly. It is compiled to bytecode
-and run on a register virtual machine, following SQLite's architecture:
+## SQL execution
 
 1. **Parse** — `vm::parse::parse_sql` produces an AST (the `sqlparser` crate
    with `SqawkDialect`)
@@ -167,11 +124,13 @@ behind a cursor or in an already-loaded register, and -- for a subquery -- a
 link to the enclosing query's scope. A node supported in one position is
 therefore supported in all of them.
 
-### SELECT Pipeline
+### SELECT pipeline
 
-Every SELECT core runs one pipeline (`src/vm/compiler_select.rs`):
+Each SELECT core uses the same pipeline (`src/vm/compiler_select.rs`):
 
-    FROM planner -> WHERE -> [aggregate stage -> HAVING] -> [window stage] -> output stage
+```text
+FROM -> WHERE -> [aggregation -> HAVING] -> [windows] -> output
+```
 
 - A SELECT without FROM is a FROM plan with zero sources, producing one row,
   so WHERE, ORDER BY, DISTINCT and LIMIT apply to it as to any other query.
@@ -198,6 +157,9 @@ Every SELECT core runs one pipeline (`src/vm/compiler_select.rs`):
   collation), DISTINCT, and LIMIT/OFFSET. HAVING and
   sort-key expressions may name SELECT aliases. LIMIT and OFFSET accept any
   expression yielding an integer; a negative LIMIT means no limit.
+  For a simple ordered SELECT with a limit from 1 to 64 and no DISTINCT
+  or OFFSET, the output sorter retains only the first N rows in stable
+  sort order. It still evaluates every input row.
 - Compound SELECTs (UNION [ALL], INTERSECT, EXCEPT, in any chain) take their
   header from the leftmost SELECT; ORDER BY (ordinals or leftmost column
   names) and LIMIT/OFFSET apply to the whole compound, and a DISTINCT on one
@@ -243,7 +205,7 @@ false even for a NULL operand).
 - A subquery's cursors are numbered apart from the statement's, so it never
   disturbs an enclosing scan.
 
-### Statement Execution Model
+### Statement execution model
 
 A script is parsed once, then each statement is compiled and executed on its
 own, with its modifications applied before the next statement compiles. Two
@@ -254,7 +216,7 @@ consequences follow:
 - A statement observes the database as the previous one left it, which is what
   `CREATE TABLE t; INSERT INTO t ...; SELECT * FROM t` requires.
 
-### Derived Tables and CTEs: the pre-pass
+### Derived tables and CTEs
 
 The compiler only opens cursors on named tables. Before a statement compiles,
 a pre-pass (`src/vm/prepass.rs`) turns every derived table and CTE reference
@@ -268,7 +230,8 @@ item that is:
   compiles it, registers the result as `sqawk_derived_N` and rewrites the
   item to that table with alias `d`;
 - a **one-part name of a CTE in scope**: compiles the CTE on its first
-  reference (every other reference reuses the table) as `sqawk_cte_N`, and rewrites
+  reference (every other reference reuses the table) as `sqawk_cte_N`, and
+  rewrites
   the item to it, aliased as written or else by the CTE's name -- so `c.col`
   resolves and the internal name never appears in output or errors;
 - **any other one-part name that a CTE of the statement declares**: rewrites
@@ -313,7 +276,7 @@ Everything registered lasts until the statement ends, success or failure.
 A derived table or CTE body is computed up front, so one that reads a column
 of an enclosing query fails to resolve (`no such column`).
 
-### File Handlers
+### File handlers
 
 - `FileHandler` (`file_handler.rs`) resolves `[table_name=]path` operands
   (`parse_table_spec`: the prefix names the table only when it is
@@ -337,45 +300,24 @@ of an enclosing query fails to resolve (`no such column`).
   small RFC 4180 record writer that also quotes fields with leading or
   trailing whitespace.
 
-## File I/O Patterns
+## File I/O
 
-### Atomic File Writes
+### Atomic replacement
 
-When saving modified tables back to disk (via the `--write` flag), Sqawk uses an atomic write pattern to ensure data integrity:
+Before writing, `csv_handler::check_writable` checks each target and tests
+temporary file creation in its directory. A read-only file fails this
+check even if the directory allows renaming over it.
 
-1. **Write to Temporary File**: Data is first written to a temporary file in the same directory as the target file
-2. **Keep Permissions**: The original file's permissions are copied onto the temporary file
-3. **Sync to Disk**: The temporary file is explicitly synced (`fsync`) to ensure data is durably stored on the physical device
-4. **Atomic Rename**: The temporary file is renamed to the target filename using an atomic rename operation
+Sqawk writes a temporary file beside the target, copies permissions, syncs
+the file and renames it over the target. Keeping both paths on one file
+system allows atomic replacement. A failure on a later file cannot undo an
+earlier replacement. Symlinks keep pointing at the target. Other hard links
+retain the old contents.
 
-This pattern provides several safety guarantees:
+### Output modes
 
-- **Crash Safety**: If the process crashes during writing, the original file remains intact
-- **Disk Full Protection**: If the disk runs out of space, the original file is preserved
-- **All-or-Nothing Semantics**: Either the complete new file exists, or the original file is unchanged
-
-The temporary file is created in the same directory as the target file to ensure the rename operation is atomic (same filesystem requirement on POSIX systems). A symlinked path is resolved first, so the link's target is rewritten and the link itself is left in place. The rename replaces the directory entry, so a file with several hard links is split from them: the other links keep the old contents.
-
-Because the rename would replace even a read-only file, `csv_handler::check_writable` runs for every target before anything is written: a file whose mode is read-only, or that cannot be opened for appending, is refused (`cannot write 'x.csv': file is read-only`), and a temp file is created and removed in its directory to prove the rename can happen.
-
-### Delimiter Consistency
-
-Sqawk maintains delimiter consistency between input and output:
-
-- When a file is loaded with a specific delimiter (via `-F` flag or file extension detection), that delimiter is preserved in the table metadata
-- When files are written back, the original delimiter format is preserved
-
-This ensures that TSV files remain TSV, colon-separated files remain colon-separated, and so on. The principle of least surprise: output format matches input format unless explicitly overridden.
-
-### Output Modes
-
-Sqawk supports two primary output modes:
-
-1. **Stdout Output**: Query results (SELECT) are written to standard output
-   in the `--format` (csv by default, with the `--output-delimiter`
-   delimiter, else the `-F` delimiter, else comma; or tsv, json, jsonl,
-   markdown, table). This is independent of how a source table was parsed
-2. **File Writeback**: Modified tables (via INSERT, UPDATE, DELETE, ALTER TABLE, TRUNCATE) are written back to their source files when `--write` is specified, preserving that file's delimiter
+Writeback preserves the input delimiter. CSV on stdout uses
+`--output-delimiter`, then `-F`, then a comma, regardless of file extension.
 
 A statement's result rows are printed as the VM produces them (SQLite's
 step model: `ResultRow` hands one row to the output sink, `src/output.rs`),
@@ -399,10 +341,10 @@ below), so an unmodified cell of a changed row keeps its text.
 When the run can write a table back (see below), the loaded table also
 keeps the file's bytes (`RawRows` in `table.rs`; decompressed, for a
 compressed file): the whole file in one buffer plus a start/end offset per
-row, parallel to the rows. That costs the file's size plus 16 bytes per row. A row keeps its
-offsets while no statement changes it -- an UPDATE that sets every column to
-an identical value (same type, same value) counts as no change -- and is
-written back as exactly those bytes. INSERT adds rows without source bytes;
+row, parallel to the rows. That costs the file's size plus 16 bytes per row. A
+row keeps its offsets until a statement changes it. An UPDATE that sets
+every column to the same value and type preserves the original bytes.
+INSERT adds rows without source bytes;
 DELETE drops a row's offsets with it; ALTER TABLE ADD COLUMN and TRUNCATE
 discard the source bytes of every row (every line changes).
 
@@ -459,12 +401,12 @@ any file back byte for byte. When rows change:
 
 Without `--comments`, `#` lines are data, not comments.
 
-### Row Identity Across Updates
+### Row identity across updates
 
 UPDATE replaces a row in place rather than deleting and re-appending it, so a
 table keeps its row order and `--write` does not reorder the user's file.
 
-## Performance Considerations
+## Performance considerations
 
 - **Loading** streams the file (and its decompression) through the parser,
   unless writeback needs the file's bytes
@@ -474,43 +416,12 @@ table keeps its row order and `--write` does not reorder the user's file.
 - **Joins**: an equality with an outer table becomes a hash probe
 - **Output** streams row by row (see Output Modes)
 
-Memory: every table is resident for the whole run. A loaded table takes
-about four to five times its file's size -- each cell is a 24-byte `Value`,
-whose text is stored inline up to 24 bytes (`CompactString`), and each row
-a `Vec` of them. The file's bytes are kept as well only under `--write` or
-`-i`, for verbatim writeback. A 66 MB, one-million-row, 10-column CSV peaks
-at about 285 MB for `SELECT COUNT(*)` and for `SELECT *` (rows stream to
-stdout), 595 MB with `ORDER BY` (the sorter holds its copy of every row);
-`--write` adds the file's size and its 16 bytes of offsets per row.
+Tables stay resident throughout execution. With `--write` or `-i`, Sqawk
+also retains source bytes and row offsets. Full sorts can hold a second
+copy of every result row. The bounded sorter described under
+[SELECT pipeline](#select-pipeline) reduces that cost for small limits.
 
-## Join Implementation
-
-The database engine supports combining data from multiple tables through SQL-standard join operations.
-
-### Supported Join Types
-
-- **INNER JOIN**: Returns rows when there is a match in both tables
-- **LEFT OUTER JOIN**: Returns all rows from the left table, with matched rows from the right (or NULLs)
-- **RIGHT OUTER JOIN**: Returns all rows from the right table, with matched rows from the left (or NULLs)
-- **FULL OUTER JOIN**: Returns all rows from both tables, with NULLs where no match exists
-- **CROSS JOIN**: Returns the Cartesian product of both tables
-
-### Join Syntax
-
-- **ON constraints**: Supported, and the condition is a full expression, not
-  just a single comparison: `ON a.id = b.id AND UPPER(a.name) = 'X'`
-- **Table aliases**: Supported (`FROM users u JOIN orders o ON u.id = o.user_id`)
-- **USING / NATURAL**: Supported; the shared columns are merged into one
-  output column (the first non-NULL of the joined columns)
-- **Multi-table joins**: Any chain of INNER / LEFT / CROSS joins and comma
-  lists. RIGHT JOIN is supported when everything to its left is inner-joined;
-  FULL JOIN must be the last join
-- **Expressions**: The SELECT list, ON, WHERE, GROUP BY, HAVING and ORDER BY
-  of a join accept the same expressions as a single-table query
-- **Aggregates over joins**: Supported for every join type, including the
-  NULL-extended rows of outer joins
-
-### Technical Implementation
+## Join implementation
 
 - One FROM planner (`src/vm/compiler_from.rs`) serves every SELECT: each
   source table is a cursor and a loop level, outermost first
@@ -525,19 +436,5 @@ The database engine supports combining data from multiple tables through SQL-sta
   values `=` treats as equal (1, 1.0, '1') share a bucket; NULL keys never
   match; the full join condition is re-checked on every candidate
 
-## Current System Limitations
-
-The database engine has several architectural limitations:
-
-- **No Index Structure**: Tables are scanned in full; the only index is the
-  temporary hash index an equi-join builds for its inner table
-- **Transactions without savepoints**: BEGIN / COMMIT / ROLLBACK are
-  supported (see "Transactions" above); SAVEPOINT, RELEASE and ROLLBACK TO
-  are not
-- **Schema Flexibility**: Types are inferred per value rather than enforced
-- **No Constraints System**: Referential integrity not enforced
-- **Whole-dataset residency**: A table must fit in memory
-
-Unsupported SQL of note: correlated derived tables and CTE bodies,
-parenthesized joins, and RANGE frames with an offset, GROUPS frames and
-FILTER on window functions.
+See the [SQL reference](sql-reference.md#unsupported-syntax) for limits
+on joins, subqueries and window frames.

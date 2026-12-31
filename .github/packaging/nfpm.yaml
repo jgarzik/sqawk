@@ -1,0 +1,22 @@
+name: sqawk
+arch: amd64
+platform: linux
+version: ${VERSION}
+maintainer: Jeff Garzik <jgarzik@pobox.com>
+description: Run SQL queries on delimiter-separated files.
+homepage: https://github.com/jgarzik/sqawk
+license: MIT
+contents:
+  - src: sqawk
+    dst: /usr/bin/sqawk
+  - src: LICENSE
+    dst: /usr/share/doc/sqawk/LICENSE
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.39)
+      - libgcc-s1
+  rpm:
+    depends:
+      - glibc >= 2.39
+      - libgcc

@@ -13,7 +13,7 @@
 //! values.
 //!
 //! The expected file is computed from the oracle, independently of sqawk,
-//! by the documented writeback rules (doc/sql_reference.md "Writeback"):
+//! by the documented writeback rules (doc/sql-reference.md "Writeback"):
 //! a row no statement changed (same rowid, every value the same value of
 //! the same type) is its source bytes; a changed or inserted row is
 //! written from the oracle's values (integers in decimal, reals as

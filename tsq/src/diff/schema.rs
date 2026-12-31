@@ -1,7 +1,7 @@
 //! What the SQL generator knows about each table and expression: kind and
 //! the text properties that decide whether sqawk and SQLite must agree.
 //!
-//! sqawk compares numeric-looking text as a number (doc/sql_reference.md,
+//! sqawk compares numeric-looking text as a number (doc/sql-reference.md,
 //! "Type coercion"; "Differences from SQLite", row "Column types"); SQLite
 //! compares text with text byte by byte and puts every number before every
 //! text. The two rules give the same answer when
