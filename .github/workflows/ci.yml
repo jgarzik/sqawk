@@ -102,7 +102,7 @@ jobs:
       - name: Check binary and version
         shell: bash
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          version=$(awk -F'"' '/^version = / {print $2; exit}' Cargo.toml)
           test "$(target/release/sqawk --version)" = "sqawk $version"
           test "$(target/release/sqawk --no-output-header -s 'SELECT 42')" = 42
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
